@@ -1,0 +1,15 @@
+# Unreal Engine generated folders
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Build/
+.vs/
+.idea/
+
+# Built data for maps
+*_BuiltData.uasset
+
+# Content folder exceptions (we DO want to track these via LFS)
+!Content/**/*.uasset
+!Content/**/*.umap
