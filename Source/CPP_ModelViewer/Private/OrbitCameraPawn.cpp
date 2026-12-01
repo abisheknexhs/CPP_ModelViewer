@@ -93,8 +93,13 @@ void AOrbitCameraPawn::HandleTouchOrbit(const FVector2D& Delta)
 {
     float TouchOrbitSpeed = 0.5f;
     FRotator Current = SpringArm->GetRelativeRotation();
+
+    // Yaw (left/right) is fine
     float NewYaw = Current.Yaw + Delta.X * TouchOrbitSpeed;
-    float NewPitch = FMath::Clamp(Current.Pitch + Delta.Y * TouchOrbitSpeed, MinPitch, MaxPitch);
+
+    // FIXED INVERSION: Changed '+' to '-' for Pitch (up/down)
+    float NewPitch = FMath::Clamp(Current.Pitch - Delta.Y * TouchOrbitSpeed, MinPitch, MaxPitch);
+
     SpringArm->SetRelativeRotation(FRotator(NewPitch, NewYaw, 0.0f));
 }
 

@@ -21,19 +21,20 @@ protected:
     void OnTouchReleased(ETouchIndex::Type FingerIndex, FVector Location);
 
     // ── Touch State ──
-    
     TMap<ETouchIndex::Type, FVector2D> ActiveTouchPositions;
 
-    // Pinch state
+    // Pinch & Pan state
     bool bPinchActive = false;
     ETouchIndex::Type PinchFinger1 = ETouchIndex::Touch1;
     ETouchIndex::Type PinchFinger2 = ETouchIndex::Touch2;
     FVector2D PinchFinger1Position = FVector2D::ZeroVector;
     FVector2D PinchFinger2Position = FVector2D::ZeroVector;
-    float PinchPreviousDistance = 0.0f;
-    const float PinchDeadzone = 5.0f; // pixels
 
-    // UI blocking
+    FVector2D PreviousPinchCenter = FVector2D::ZeroVector;
+
+    float PinchPreviousDistance = 0.0f;
+    const float PinchDeadzone = 5.0f;
+
     TSet<ETouchIndex::Type> UIBlockedFingers;
 
     // ── Helpers ──
