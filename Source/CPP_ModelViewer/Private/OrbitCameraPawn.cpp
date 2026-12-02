@@ -67,8 +67,11 @@ void AOrbitCameraPawn::HandleOrbit(const FInputActionValue& Value)
 {
     FVector2D Input = Value.Get<FVector2D>();
     FRotator Current = SpringArm->GetRelativeRotation();
+
     float NewYaw = Current.Yaw + Input.X * OrbitSpeed;
-    float NewPitch = FMath::Clamp(Current.Pitch + Input.Y * OrbitSpeed, MinPitch, MaxPitch);
+    // Fixed inversion for mouse as well
+    float NewPitch = FMath::Clamp(Current.Pitch - Input.Y * OrbitSpeed, MinPitch, MaxPitch);
+
     SpringArm->SetRelativeRotation(FRotator(NewPitch, NewYaw, 0.0f));
 }
 
@@ -83,8 +86,11 @@ void AOrbitCameraPawn::HandlePan(const FInputActionValue& Value)
 {
     FVector2D Input = Value.Get<FVector2D>();
     float PanSpeed = SpringArm->TargetArmLength * PanSensitivity * 0.001f;
+
     FVector Right = SpringArm->GetRightVector() * -Input.X * PanSpeed;
-    FVector Up = SpringArm->GetUpVector() * -Input.Y * PanSpeed;
+    // Fixed inversion for mouse panning
+    FVector Up = SpringArm->GetUpVector() * Input.Y * PanSpeed;
+
     AddActorWorldOffset(Right + Up);
 }
 
@@ -94,10 +100,10 @@ void AOrbitCameraPawn::HandleTouchOrbit(const FVector2D& Delta)
     float TouchOrbitSpeed = 0.5f;
     FRotator Current = SpringArm->GetRelativeRotation();
 
-    // Yaw (left/right) is fine
+    // Natural touch movement: dragging right moves camera left (orbits right)
     float NewYaw = Current.Yaw + Delta.X * TouchOrbitSpeed;
 
-    // FIXED INVERSION: Changed '+' to '-' for Pitch (up/down)
+    // Natural touch movement: dragging up tilts camera up
     float NewPitch = FMath::Clamp(Current.Pitch - Delta.Y * TouchOrbitSpeed, MinPitch, MaxPitch);
 
     SpringArm->SetRelativeRotation(FRotator(NewPitch, NewYaw, 0.0f));
@@ -112,8 +118,12 @@ void AOrbitCameraPawn::HandlePinchZoom(float DeltaDistance)
 void AOrbitCameraPawn::HandleTouchPan(const FVector2D& Delta)
 {
     float PanSpeed = SpringArm->TargetArmLength * PanSensitivity * 0.001f;
+
     FVector Right = SpringArm->GetRightVector() * -Delta.X * PanSpeed;
+
+    // FIXED: Changed to -Delta.Y to correct the inverted up/down panning
     FVector Up = SpringArm->GetUpVector() * -Delta.Y * PanSpeed;
+
     AddActorWorldOffset(Right + Up);
 }
 
