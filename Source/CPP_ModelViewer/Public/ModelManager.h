@@ -23,7 +23,8 @@ protected:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaTime) override;
 
-    // ── Models ──
+    // ── Models Array ──
+    // TSoftObjectPtr only loads the mesh when needed, saving mobile memory
     UPROPERTY(EditAnywhere, Category = "Models")
     TArray<TSoftObjectPtr<UStaticMesh>> ModelMeshes;
 
@@ -36,7 +37,7 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Models")
     float TargetSizeMeters = 2.0f;
 
-    // ── Turntable ──
+    // ── Turntable Logic ──
     UPROPERTY(EditAnywhere, Category = "Turntable")
     bool bAutoRotate = true;
 

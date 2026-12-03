@@ -24,6 +24,16 @@ AModelManager::AModelManager()
 void AModelManager::BeginPlay()
 {
     Super::BeginPlay();
+
+    // Pre-load all meshes so there is no lag when clicking Next/Previous
+    for (int32 i = 0; i < ModelMeshes.Num(); i++)
+    {
+        if (!ModelMeshes[i].IsNull())
+        {
+            ModelMeshes[i].LoadSynchronous();
+        }
+    }
+
     if (ModelMeshes.Num() > 0)
         ShowModel(0);
 }
@@ -32,6 +42,7 @@ void AModelManager::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
 
+    // If no user input for 'IdleDelay' seconds, spin the turntable
     if (bAutoRotate && (GetWorld()->GetTimeSeconds() - LastInteractionTime > IdleDelay))
     {
         AddActorLocalRotation(FRotator(0.0f, AutoRotateSpeed * DeltaTime, 0.0f));
@@ -40,6 +51,7 @@ void AModelManager::Tick(float DeltaTime)
 
 void AModelManager::NotifyUserInteraction()
 {
+    // Called by PlayerController whenever a finger touches the screen
     LastInteractionTime = GetWorld()->GetTimeSeconds();
 }
 
@@ -55,7 +67,7 @@ void AModelManager::ShowModel(int32 Index)
     }
 
     ApplyModelToComponent(Mesh);
-    SetActorRotation(FRotator::ZeroRotator);
+    SetActorRotation(FRotator::ZeroRotator); // Reset turntable rotation
     CurrentIndex = Index;
 
     FString DisplayName = ModelDisplayNames.IsValidIndex(Index)
@@ -63,9 +75,10 @@ void AModelManager::ShowModel(int32 Index)
         : Mesh->GetName();
     UpdateModelNameUI(DisplayName);
 
+    // Snap camera instantly when a NEW model is loaded
     if (AOrbitCameraPawn* CameraPawn = Cast<AOrbitCameraPawn>(UGameplayStatics::GetPlayerPawn(this, 0)))
     {
-        CameraPawn->FrameModel(ModelMeshComponent);
+        CameraPawn->FrameModel(ModelMeshComponent, false);
     }
 }
 
@@ -80,7 +93,7 @@ void AModelManager::CenterModelAtOrigin()
 {
     if (!ModelMeshComponent->GetStaticMesh()) return;
 
-    // 1. Scale to target size
+    // 1. Scale to target size (e.g., 2 meters)
     FBoxSphereBounds Bounds = ModelMeshComponent->GetStaticMesh()->GetBounds();
     FVector Size = Bounds.BoxExtent * 2.0f;
     float MaxDim = FMath::Max3(Size.X, Size.Y, Size.Z);
@@ -92,7 +105,7 @@ void AModelManager::CenterModelAtOrigin()
         ModelMeshComponent->SetRelativeScale3D(FVector(ScaleFactor));
     }
 
-    // 2. Sit on floor + center on X/Y
+    // 2. Position the model so its bottom rests on the floor and it's centered
     FBoxSphereBounds ScaledBounds = ModelMeshComponent->Bounds;
     FVector Offset(
         -ScaledBounds.Origin.X,
@@ -133,9 +146,11 @@ void AModelManager::PreviousModel()
 
 void AModelManager::ResetView()
 {
-    SetActorRotation(FRotator::ZeroRotator);
+    SetActorRotation(FRotator::ZeroRotator); // Stop turntable
+
+    // Trigger SMOOTH animated reset
     if (AOrbitCameraPawn* CameraPawn = Cast<AOrbitCameraPawn>(UGameplayStatics::GetPlayerPawn(this, 0)))
     {
-        CameraPawn->FrameModel(ModelMeshComponent);
+        CameraPawn->FrameModel(ModelMeshComponent, true);
     }
 }

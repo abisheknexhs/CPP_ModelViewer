@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "OrbitCameraPawn.h"
+#include "OrbitCameraPawn.h" // MUST BE FIRST
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,7 +11,7 @@
 
 AOrbitCameraPawn::AOrbitCameraPawn()
 {
-    PrimaryActorTick.bCanEverTick = false;
+    PrimaryActorTick.bCanEverTick = true;
 
     USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     RootComponent = Root;
@@ -47,6 +47,24 @@ void AOrbitCameraPawn::BeginPlay()
     }
 }
 
+void AOrbitCameraPawn::Tick(float DeltaTime)
+{
+    Super::Tick(DeltaTime);
+
+    if (bIsResetting)
+    {
+        SetActorLocation(FMath::VInterpTo(GetActorLocation(), TargetLocation, DeltaTime, ResetInterpSpeed));
+        SpringArm->SetRelativeRotation(FMath::RInterpTo(SpringArm->GetRelativeRotation(), TargetRotation, DeltaTime, ResetInterpSpeed));
+        SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, TargetArmLength, DeltaTime, ResetInterpSpeed);
+
+        if (FVector::Dist(GetActorLocation(), TargetLocation) < 1.0f &&
+            FMath::Abs(SpringArm->TargetArmLength - TargetArmLength) < 1.0f)
+        {
+            bIsResetting = false;
+        }
+    }
+}
+
 void AOrbitCameraPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
     Super::SetupPlayerInputComponent(PlayerInputComponent);
@@ -62,21 +80,19 @@ void AOrbitCameraPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
     }
 }
 
-// ── Enhanced Input (desktop) ──
 void AOrbitCameraPawn::HandleOrbit(const FInputActionValue& Value)
 {
+    bIsResetting = false;
     FVector2D Input = Value.Get<FVector2D>();
     FRotator Current = SpringArm->GetRelativeRotation();
-
     float NewYaw = Current.Yaw + Input.X * OrbitSpeed;
-    // Fixed inversion for mouse as well
     float NewPitch = FMath::Clamp(Current.Pitch - Input.Y * OrbitSpeed, MinPitch, MaxPitch);
-
     SpringArm->SetRelativeRotation(FRotator(NewPitch, NewYaw, 0.0f));
 }
 
 void AOrbitCameraPawn::HandleZoom(const FInputActionValue& Value)
 {
+    bIsResetting = false;
     float ZoomDelta = Value.Get<float>();
     float NewLength = SpringArm->TargetArmLength - (ZoomDelta * ZoomSensitivity * SpringArm->TargetArmLength);
     SpringArm->TargetArmLength = FMath::Clamp(NewLength, MinArmLength, MaxArmLength);
@@ -84,63 +100,63 @@ void AOrbitCameraPawn::HandleZoom(const FInputActionValue& Value)
 
 void AOrbitCameraPawn::HandlePan(const FInputActionValue& Value)
 {
+    bIsResetting = false;
     FVector2D Input = Value.Get<FVector2D>();
     float PanSpeed = SpringArm->TargetArmLength * PanSensitivity * 0.001f;
-
     FVector Right = SpringArm->GetRightVector() * -Input.X * PanSpeed;
-    // Fixed inversion for mouse panning
     FVector Up = SpringArm->GetUpVector() * Input.Y * PanSpeed;
-
     AddActorWorldOffset(Right + Up);
 }
 
-// ── Touch handlers ──
 void AOrbitCameraPawn::HandleTouchOrbit(const FVector2D& Delta)
 {
+    bIsResetting = false;
     float TouchOrbitSpeed = 0.5f;
     FRotator Current = SpringArm->GetRelativeRotation();
-
-    // Natural touch movement: dragging right moves camera left (orbits right)
     float NewYaw = Current.Yaw + Delta.X * TouchOrbitSpeed;
-
-    // Natural touch movement: dragging up tilts camera up
     float NewPitch = FMath::Clamp(Current.Pitch - Delta.Y * TouchOrbitSpeed, MinPitch, MaxPitch);
-
     SpringArm->SetRelativeRotation(FRotator(NewPitch, NewYaw, 0.0f));
 }
 
 void AOrbitCameraPawn::HandlePinchZoom(float DeltaDistance)
 {
+    bIsResetting = false;
     float NewLength = SpringArm->TargetArmLength - (DeltaDistance * ZoomSensitivity * 0.5f);
     SpringArm->TargetArmLength = FMath::Clamp(NewLength, MinArmLength, MaxArmLength);
 }
 
 void AOrbitCameraPawn::HandleTouchPan(const FVector2D& Delta)
 {
+    bIsResetting = false;
     float PanSpeed = SpringArm->TargetArmLength * PanSensitivity * 0.001f;
-
     FVector Right = SpringArm->GetRightVector() * -Delta.X * PanSpeed;
-
-    // FIXED: Changed to -Delta.Y to correct the inverted up/down panning
     FVector Up = SpringArm->GetUpVector() * -Delta.Y * PanSpeed;
-
     AddActorWorldOffset(Right + Up);
 }
 
-// ── Framing ──
-void AOrbitCameraPawn::FrameModel(UStaticMeshComponent* TargetMesh)
+void AOrbitCameraPawn::FrameModel(UStaticMeshComponent* TargetMesh, bool bAnimate)
 {
     if (!TargetMesh || !TargetMesh->GetStaticMesh()) return;
 
     FBoxSphereBounds Bounds = TargetMesh->Bounds;
-    SetActorLocation(Bounds.Origin);
-
+    TargetLocation = Bounds.Origin;
     float Radius = FMath::Max(Bounds.SphereRadius, 1.0f);
+
     MinArmLength = Radius * 0.05f;
     MaxArmLength = Radius * 10.0f;
 
-    float Framed = FMath::Clamp(Radius * 2.5f, MinArmLength, MaxArmLength);
-    SpringArm->TargetArmLength = Framed;
+    TargetArmLength = FMath::Clamp(Radius * 2.5f, MinArmLength, MaxArmLength);
+    TargetRotation = FRotator(-15.0f, 0.0f, 0.0f);
 
-    SpringArm->SetRelativeRotation(FRotator(-15.0f, 0.0f, 0.0f));
+    if (bAnimate)
+    {
+        bIsResetting = true;
+    }
+    else
+    {
+        bIsResetting = false;
+        SetActorLocation(TargetLocation);
+        SpringArm->SetRelativeRotation(TargetRotation);
+        SpringArm->TargetArmLength = TargetArmLength;
+    }
 }

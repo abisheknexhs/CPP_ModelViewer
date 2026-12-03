@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
-#include "OrbitCameraPawn.generated.h"
+#include "OrbitCameraPawn.generated.h" // MUST BE THE LAST INCLUDE
 
 class USpringArmComponent;
 class UCameraComponent;
@@ -23,16 +23,15 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+    virtual void Tick(float DeltaTime) override;
     virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
-    // ── Components ──
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
     TObjectPtr<USpringArmComponent> SpringArm;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
     TObjectPtr<UCameraComponent> Camera;
 
-    // ── Enhanced Input (desktop testing only — optional) ──
     UPROPERTY(EditDefaultsOnly, Category = "Input")
     TObjectPtr<UInputMappingContext> DefaultMappingContext;
 
@@ -45,7 +44,6 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Input")
     TObjectPtr<UInputAction> PanAction;
 
-    // ── Settings ──
     UPROPERTY(EditAnywhere, Category = "Camera Settings")
     float OrbitSpeed = 1.0f;
 
@@ -67,24 +65,24 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Camera Settings")
     float MaxPitch = 80.0f;
 
+    UPROPERTY(EditAnywhere, Category = "Camera Settings")
+    float ResetInterpSpeed = 5.0f;
+
 public:
-    // ── Called by OrbitPlayerController (touch) ──
-    UFUNCTION(BlueprintCallable, Category = "Camera")
     void HandleTouchOrbit(const FVector2D& Delta);
-
-    UFUNCTION(BlueprintCallable, Category = "Camera")
     void HandlePinchZoom(float DeltaDistance);
-
-    UFUNCTION(BlueprintCallable, Category = "Camera")
     void HandleTouchPan(const FVector2D& Delta);
 
-    // ── Called by ModelManager ──
     UFUNCTION(BlueprintCallable, Category = "Camera")
-    void FrameModel(UStaticMeshComponent* TargetMesh);
+    void FrameModel(UStaticMeshComponent* TargetMesh, bool bAnimate = false);
 
 private:
-    // Enhanced Input handlers (desktop)
     void HandleOrbit(const FInputActionValue& Value);
     void HandleZoom(const FInputActionValue& Value);
     void HandlePan(const FInputActionValue& Value);
+
+    bool bIsResetting = false;
+    FVector TargetLocation;
+    FRotator TargetRotation;
+    float TargetArmLength;
 };

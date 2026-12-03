@@ -4,29 +4,21 @@ using UnrealBuildTool;
 
 public class CPP_ModelViewer : ModuleRules
 {
-	public CPP_ModelViewer(ReadOnlyTargetRules Target) : base(Target)
-	{
-		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+    public CPP_ModelViewer(ReadOnlyTargetRules Target) : base(Target)
+    {
+        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
         PublicDependencyModuleNames.AddRange(new string[] {
-    "Core",
-    "CoreUObject",
-    "Engine",
-    "InputCore",
-    "EnhancedInput",
-    "UMG",           // <-- ADD THIS
-    "Slate",         // <-- ADD THIS
-    "SlateCore"      // <-- ADD THIS
-});
+            "Core",
+            "CoreUObject",
+            "Engine",
+            "InputCore",
+            "EnhancedInput",
+            "UMG",           // Required for UUserWidget
+            "Slate",         // Required for UI framework
+            "SlateCore"      // Required for core UI types
+        });
 
-        PrivateDependencyModuleNames.AddRange(new string[] {  });
-
-		// Uncomment if you are using Slate UI
-		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
-		
-		// Uncomment if you are using online features
-		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
-
-		// To include OnlineSubsystemSteam, add it to the plugins section in your uproject file with the Enabled attribute set to true
-	}
+        PrivateDependencyModuleNames.AddRange(new string[] { });
+    }
 }

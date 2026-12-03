@@ -3,3 +3,4 @@
 #pragma once
 
 #include "CoreMinimal.h"
+// Note: Do NOT include the generated.h file in the module header!
