@@ -1,10 +1,9 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelManager.h"
+#include "ProductDataAsset.h"
 #include "Components/StaticMeshComponent.h"
-#include "Components/SceneComponent.h"
 #include "Blueprint/UserWidget.h"
-#include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
 #include "OrbitCameraPawn.h"
 
@@ -12,38 +11,33 @@ AModelManager::AModelManager()
 {
     PrimaryActorTick.bCanEverTick = true;
 
-    USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-    RootComponent = Root;
+    RootSceneComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+    RootComponent = RootSceneComponent;
 
-    ModelMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ModelMesh"));
-    ModelMeshComponent->SetupAttachment(RootComponent);
-    ModelMeshComponent->SetMobility(EComponentMobility::Movable);
-    ModelMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    MainMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MainMesh"));
+    MainMeshComponent->SetupAttachment(RootComponent);
+    MainMeshComponent->SetVisibility(false);
+
+    ModuleMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ModuleMesh"));
+    ModuleMeshComponent->SetupAttachment(RootComponent);
+    ModuleMeshComponent->SetVisibility(false);
 }
 
 void AModelManager::BeginPlay()
 {
     Super::BeginPlay();
 
-    // Pre-load all meshes so there is no lag when clicking Next/Previous
-    for (int32 i = 0; i < ModelMeshes.Num(); i++)
-    {
-        if (!ModelMeshes[i].IsNull())
-        {
-            ModelMeshes[i].LoadSynchronous();
-        }
-    }
-
-    if (ModelMeshes.Num() > 0)
-        ShowModel(0);
+    // Open the menu when the game starts
+    OpenMainMenu();
 }
 
 void AModelManager::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
 
-    // If no user input for 'IdleDelay' seconds, spin the turntable
-    if (bAutoRotate && (GetWorld()->GetTimeSeconds() - LastInteractionTime > IdleDelay))
+    bool bAnyMeshVisible = MainMeshComponent->IsVisible() || ModuleMeshComponent->IsVisible();
+
+    if (bAutoRotate && bAnyMeshVisible && (GetWorld()->GetTimeSeconds() - LastInteractionTime > IdleDelay))
     {
         AddActorLocalRotation(FRotator(0.0f, AutoRotateSpeed * DeltaTime, 0.0f));
     }
@@ -51,106 +45,225 @@ void AModelManager::Tick(float DeltaTime)
 
 void AModelManager::NotifyUserInteraction()
 {
-    // Called by PlayerController whenever a finger touches the screen
     LastInteractionTime = GetWorld()->GetTimeSeconds();
 }
 
-void AModelManager::ShowModel(int32 Index)
+void AModelManager::OpenMainMenu()
 {
-    if (!ModelMeshes.IsValidIndex(Index)) return;
+    // 1. Unload any currently loaded 200MB assets to free RAM
+    UnloadCurrentProduct();
 
-    UStaticMesh* Mesh = ModelMeshes[Index].LoadSynchronous();
-    if (!Mesh)
+    // 2. Hide the Viewer UI (Next/Prev/Reset buttons)
+    if (MainUIWidget)
     {
-        UE_LOG(LogTemp, Warning, TEXT("ModelManager: Failed to load mesh at index %d"), Index);
-        return;
+        MainUIWidget->RemoveFromParent();
+        MainUIWidget = nullptr;
     }
 
-    ApplyModelToComponent(Mesh);
-    SetActorRotation(FRotator::ZeroRotator); // Reset turntable rotation
-    CurrentIndex = Index;
-
-    FString DisplayName = ModelDisplayNames.IsValidIndex(Index)
-        ? ModelDisplayNames[Index]
-        : Mesh->GetName();
-    UpdateModelNameUI(DisplayName);
-
-    // Snap camera instantly when a NEW model is loaded
-    if (AOrbitCameraPawn* CameraPawn = Cast<AOrbitCameraPawn>(UGameplayStatics::GetPlayerPawn(this, 0)))
+    // 3. Show the Main Menu UI
+    if (MainMenuWidgetClass && !MainMenuWidget)
     {
-        CameraPawn->FrameModel(ModelMeshComponent, false);
+        MainMenuWidget = CreateWidget<UUserWidget>(GetWorld(), MainMenuWidgetClass);
+        if (MainMenuWidget)
+        {
+            MainMenuWidget->AddToViewport(10);
+        }
     }
 }
 
-void AModelManager::ApplyModelToComponent(UStaticMesh* Mesh)
+void AModelManager::LoadProductAsync(UProductDataAsset* ProductToLoad)
 {
-    if (!Mesh) return;
-    ModelMeshComponent->SetStaticMesh(Mesh);
-    CenterModelAtOrigin();
+    if (!ProductToLoad) return;
+
+    CurrentProduct = ProductToLoad;
+
+    // HIDE THE MENU
+    if (MainMenuWidget)
+    {
+        MainMenuWidget->RemoveFromParent();
+        MainMenuWidget = nullptr;
+    }
+
+    // SHOW THE VIEWER UI (Buttons)
+    if (MainUIClass && !MainUIWidget)
+    {
+        MainUIWidget = CreateWidget<UUserWidget>(GetWorld(), MainUIClass);
+        if (MainUIWidget)
+        {
+            MainUIWidget->AddToViewport(10);
+        }
+    }
+
+    // SHOW LOADING SCREEN
+    if (LoadingScreenWidgetClass)
+    {
+        LoadingScreenWidget = CreateWidget<UUserWidget>(GetWorld(), LoadingScreenWidgetClass);
+        if (LoadingScreenWidget)
+        {
+            LoadingScreenWidget->AddToViewport(999);
+        }
+    }
+
+    MainMeshComponent->SetVisibility(false);
+    ModuleMeshComponent->SetVisibility(false);
+
+    TArray<FSoftObjectPath> AssetsToLoad;
+    AssetsToLoad.Add(CurrentProduct->MainMesh.ToSoftObjectPath());
+
+    for (const TSoftObjectPtr<UStaticMesh>& Module : CurrentProduct->ModularMeshes)
+    {
+        AssetsToLoad.Add(Module.ToSoftObjectPath());
+    }
+
+    CurrentLoadHandle = StreamableManager.RequestAsyncLoad(
+        AssetsToLoad,
+        FStreamableDelegate::CreateUObject(this, &AModelManager::OnProductLoaded)
+    );
 }
 
-void AModelManager::CenterModelAtOrigin()
+void AModelManager::OnProductLoaded()
 {
-    if (!ModelMeshComponent->GetStaticMesh()) return;
+    if (!CurrentProduct) return;
 
-    // 1. Scale to target size (e.g., 2 meters)
-    FBoxSphereBounds Bounds = ModelMeshComponent->GetStaticMesh()->GetBounds();
-    FVector Size = Bounds.BoxExtent * 2.0f;
+    UStaticMesh* LoadedMainMesh = Cast<UStaticMesh>(CurrentProduct->MainMesh.Get());
+    if (LoadedMainMesh)
+    {
+        MainMeshComponent->SetStaticMesh(LoadedMainMesh);
+    }
+
+    CurrentModuleIndex = -1;
+
+    if (LoadingScreenWidget)
+    {
+        LoadingScreenWidget->RemoveFromParent();
+        LoadingScreenWidget = nullptr;
+    }
+
+    GetWorld()->GetTimerManager().SetTimerForNextTick(this, &AModelManager::FrameCameraOnLoadedMesh);
+}
+
+void AModelManager::FrameCameraOnLoadedMesh()
+{
+    if (!MainMeshComponent || !MainMeshComponent->GetStaticMesh()) return;
+
+    FBoxSphereBounds LocalBounds = MainMeshComponent->GetStaticMesh()->GetBounds();
+    FVector Size = LocalBounds.BoxExtent * 2.0f;
     float MaxDim = FMath::Max3(Size.X, Size.Y, Size.Z);
 
     if (MaxDim > 0.001f)
     {
-        float TargetSizeUU = TargetSizeMeters * 100.0f;
+        float TargetSizeUU = 1000.0f; // 10 meters
         float ScaleFactor = TargetSizeUU / MaxDim;
-        ModelMeshComponent->SetRelativeScale3D(FVector(ScaleFactor));
+        MainMeshComponent->SetRelativeScale3D(FVector(ScaleFactor));
+
+        FVector ScaledCenter = LocalBounds.Origin * ScaleFactor;
+        FVector ScaledExtents = LocalBounds.BoxExtent * ScaleFactor;
+
+        FVector Offset(
+            -ScaledCenter.X,
+            -ScaledCenter.Y,
+            -ScaledCenter.Z - ScaledExtents.Z
+        );
+        MainMeshComponent->SetRelativeLocation(Offset);
+
+        MainMeshComponent->UpdateBounds();
+        MainMeshComponent->UpdateComponentToWorld();
     }
 
-    // 2. Position the model so its bottom rests on the floor and it's centered
-    FBoxSphereBounds ScaledBounds = ModelMeshComponent->Bounds;
-    FVector Offset(
-        -ScaledBounds.Origin.X,
-        -ScaledBounds.Origin.Y,
-        -ScaledBounds.Origin.Z - ScaledBounds.BoxExtent.Z
-    );
-    ModelMeshComponent->SetRelativeLocation(Offset);
+    UpdateMeshVisibility();
+
+    if (AOrbitCameraPawn* CameraPawn = Cast<AOrbitCameraPawn>(UGameplayStatics::GetPlayerPawn(this, 0)))
+    {
+        CameraPawn->FrameModel(MainMeshComponent, false);
+    }
 }
 
-void AModelManager::UpdateModelNameUI(const FString& Name)
+void AModelManager::UnloadCurrentProduct()
 {
-    if (ModelNameWidgetClass && !ModelNameWidget)
+    if (CurrentLoadHandle.IsValid())
     {
-        ModelNameWidget = CreateWidget<UUserWidget>(GetWorld(), ModelNameWidgetClass);
-        if (ModelNameWidget)
+        CurrentLoadHandle->CancelHandle();
+        CurrentLoadHandle.Reset();
+    }
+
+    if (CurrentProduct)
+    {
+        StreamableManager.Unload(CurrentProduct->MainMesh.ToSoftObjectPath());
+        for (const TSoftObjectPtr<UStaticMesh>& Module : CurrentProduct->ModularMeshes)
         {
-            ModelNameWidget->AddToViewport();
-            ModelNameTextBlock = Cast<UTextBlock>(
-                ModelNameWidget->GetWidgetFromName(TEXT("ModelNameText")));
+            StreamableManager.Unload(Module.ToSoftObjectPath());
         }
     }
 
-    if (ModelNameTextBlock)
-        ModelNameTextBlock->SetText(FText::FromString(Name));
+    MainMeshComponent->SetStaticMesh(nullptr);
+    MainMeshComponent->SetVisibility(false);
+    ModuleMeshComponent->SetStaticMesh(nullptr);
+    ModuleMeshComponent->SetVisibility(false);
+
+    CurrentProduct = nullptr;
+    CurrentModuleIndex = -1;
 }
 
-void AModelManager::NextModel()
+void AModelManager::ShowNextModule()
 {
-    if (ModelMeshes.Num() == 0) return;
-    ShowModel((CurrentIndex + 1) % ModelMeshes.Num());
+    if (!CurrentProduct) return;
+
+    int32 TotalStates = CurrentProduct->ModularMeshes.Num() + 1;
+    CurrentModuleIndex = (CurrentModuleIndex + 1) % TotalStates;
+
+    UpdateMeshVisibility();
 }
 
-void AModelManager::PreviousModel()
+void AModelManager::ShowPreviousModule()
 {
-    if (ModelMeshes.Num() == 0) return;
-    ShowModel((CurrentIndex - 1 + ModelMeshes.Num()) % ModelMeshes.Num());
+    if (!CurrentProduct) return;
+
+    int32 TotalStates = CurrentProduct->ModularMeshes.Num() + 1;
+    CurrentModuleIndex = (CurrentModuleIndex - 1 + TotalStates) % TotalStates;
+
+    UpdateMeshVisibility();
+}
+
+void AModelManager::UpdateMeshVisibility()
+{
+    if (!CurrentProduct) return;
+
+    bool bShowMainMesh = (CurrentModuleIndex == -1 || CurrentModuleIndex == CurrentProduct->ModularMeshes.Num());
+
+    if (bShowMainMesh)
+    {
+        MainMeshComponent->SetVisibility(true);
+        ModuleMeshComponent->SetVisibility(false);
+    }
+    else
+    {
+        MainMeshComponent->SetVisibility(false);
+        ModuleMeshComponent->SetVisibility(true);
+
+        UStaticMesh* ModuleMesh = Cast<UStaticMesh>(CurrentProduct->ModularMeshes[CurrentModuleIndex].Get());
+        if (ModuleMesh)
+        {
+            ModuleMeshComponent->SetStaticMesh(ModuleMesh);
+            ModuleMeshComponent->SetRelativeScale3D(MainMeshComponent->GetRelativeScale3D());
+            ModuleMeshComponent->SetRelativeLocation(MainMeshComponent->GetRelativeLocation());
+
+            ModuleMeshComponent->UpdateBounds();
+            ModuleMeshComponent->UpdateComponentToWorld();
+        }
+    }
 }
 
 void AModelManager::ResetView()
 {
-    SetActorRotation(FRotator::ZeroRotator); // Stop turntable
-
-    // Trigger SMOOTH animated reset
     if (AOrbitCameraPawn* CameraPawn = Cast<AOrbitCameraPawn>(UGameplayStatics::GetPlayerPawn(this, 0)))
     {
-        CameraPawn->FrameModel(ModelMeshComponent, true);
+        if (MainMeshComponent->IsVisible())
+        {
+            CameraPawn->FrameModel(MainMeshComponent, true);
+        }
+        else if (ModuleMeshComponent->IsVisible())
+        {
+            CameraPawn->FrameModel(ModuleMeshComponent, true);
+        }
     }
 }

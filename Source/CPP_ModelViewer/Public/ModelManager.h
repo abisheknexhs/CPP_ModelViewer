@@ -4,12 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Engine/StreamableManager.h"
+#include "TimerManager.h"
 #include "ModelManager.generated.h"
 
 class UStaticMeshComponent;
-class UUserWidget;
-class UTextBlock;
+class UProductDataAsset;
 class UStaticMesh;
+class UUserWidget;
 
 UCLASS()
 class CPP_MODELVIEWER_API AModelManager : public AActor
@@ -19,25 +21,60 @@ class CPP_MODELVIEWER_API AModelManager : public AActor
 public:
     AModelManager();
 
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void LoadProductAsync(UProductDataAsset* ProductToLoad);
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void UnloadCurrentProduct();
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void ShowNextModule();
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void ShowPreviousModule();
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void ResetView();
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void OpenMainMenu();
+
 protected:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaTime) override;
 
-    // ── Models Array ──
-    // TSoftObjectPtr only loads the mesh when needed, saving mobile memory
-    UPROPERTY(EditAnywhere, Category = "Models")
-    TArray<TSoftObjectPtr<UStaticMesh>> ModelMeshes;
-
-    UPROPERTY(EditAnywhere, Category = "Models")
-    TArray<FString> ModelDisplayNames;
+    UPROPERTY(VisibleAnywhere, Category = "Models")
+    TObjectPtr<USceneComponent> RootSceneComponent;
 
     UPROPERTY(VisibleAnywhere, Category = "Models")
-    TObjectPtr<UStaticMeshComponent> ModelMeshComponent;
+    TObjectPtr<UStaticMeshComponent> MainMeshComponent;
+
+    UPROPERTY(VisibleAnywhere, Category = "Models")
+    TObjectPtr<UStaticMeshComponent> ModuleMeshComponent;
+
+    // ── UI Variables (Only declared ONCE) ──
+    UPROPERTY(EditAnywhere, Category = "UI")
+    TSubclassOf<class UUserWidget> MainUIClass;
+
+    UPROPERTY()
+    TObjectPtr<UUserWidget> MainUIWidget;
+
+    UPROPERTY(EditAnywhere, Category = "UI")
+    TSubclassOf<class UUserWidget> LoadingScreenWidgetClass;
+
+    UPROPERTY()
+    TObjectPtr<UUserWidget> LoadingScreenWidget;
+
+    UPROPERTY(EditAnywhere, Category = "UI")
+    TSubclassOf<class UUserWidget> MainMenuWidgetClass;
+
+    UPROPERTY()
+    TObjectPtr<UUserWidget> MainMenuWidget;
 
     UPROPERTY(EditAnywhere, Category = "Models")
-    float TargetSizeMeters = 2.0f;
+    TArray<TObjectPtr<UProductDataAsset>> ProductCatalog;
 
-    // ── Turntable Logic ──
+public:
     UPROPERTY(EditAnywhere, Category = "Turntable")
     bool bAutoRotate = true;
 
@@ -47,37 +84,21 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Turntable")
     float IdleDelay = 3.0f;
 
-    // ── UI ──
-    UPROPERTY(EditAnywhere, Category = "UI")
-    TSubclassOf<UUserWidget> ModelNameWidgetClass;
-
-    UPROPERTY()
-    TObjectPtr<UUserWidget> ModelNameWidget;
-
-    UPROPERTY()
-    TObjectPtr<UTextBlock> ModelNameTextBlock;
-
-public:
-    UFUNCTION(BlueprintCallable, Category = "Models")
-    void ShowModel(int32 Index);
-
-    UFUNCTION(BlueprintCallable, Category = "Models")
-    void NextModel();
-
-    UFUNCTION(BlueprintCallable, Category = "Models")
-    void PreviousModel();
-
-    UFUNCTION(BlueprintCallable, Category = "Models")
-    void ResetView();
+    float LastInteractionTime = -10.0f;
 
     UFUNCTION(BlueprintCallable, Category = "Turntable")
     void NotifyUserInteraction();
 
 private:
-    int32 CurrentIndex = -1;
-    float LastInteractionTime = -10.0f;
+    UPROPERTY()
+    TObjectPtr<UProductDataAsset> CurrentProduct;
 
-    void ApplyModelToComponent(UStaticMesh* Mesh);
-    void CenterModelAtOrigin();
-    void UpdateModelNameUI(const FString& Name);
+    int32 CurrentModuleIndex = -1;
+
+    FStreamableManager StreamableManager;
+    TSharedPtr<FStreamableHandle> CurrentLoadHandle;
+
+    void OnProductLoaded();
+    void FrameCameraOnLoadedMesh();
+    void UpdateMeshVisibility();
 };
