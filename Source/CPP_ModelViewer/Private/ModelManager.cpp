@@ -4,6 +4,7 @@
 #include "ProductDataAsset.h"
 #include "Components/StaticMeshComponent.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
 #include "OrbitCameraPawn.h"
 
@@ -26,8 +27,6 @@ AModelManager::AModelManager()
 void AModelManager::BeginPlay()
 {
     Super::BeginPlay();
-
-    // Open the menu when the game starts
     OpenMainMenu();
 }
 
@@ -50,17 +49,14 @@ void AModelManager::NotifyUserInteraction()
 
 void AModelManager::OpenMainMenu()
 {
-    // 1. Unload any currently loaded 200MB assets to free RAM
     UnloadCurrentProduct();
 
-    // 2. Hide the Viewer UI (Next/Prev/Reset buttons)
     if (MainUIWidget)
     {
         MainUIWidget->RemoveFromParent();
         MainUIWidget = nullptr;
     }
 
-    // 3. Show the Main Menu UI
     if (MainMenuWidgetClass && !MainMenuWidget)
     {
         MainMenuWidget = CreateWidget<UUserWidget>(GetWorld(), MainMenuWidgetClass);
@@ -77,24 +73,36 @@ void AModelManager::LoadProductAsync(UProductDataAsset* ProductToLoad)
 
     CurrentProduct = ProductToLoad;
 
-    // HIDE THE MENU
     if (MainMenuWidget)
     {
         MainMenuWidget->RemoveFromParent();
         MainMenuWidget = nullptr;
     }
 
-    // SHOW THE VIEWER UI (Buttons)
-    if (MainUIClass && !MainUIWidget)
+    if (MainUIClass)
     {
-        MainUIWidget = CreateWidget<UUserWidget>(GetWorld(), MainUIClass);
+        if (!MainUIWidget)
+        {
+            MainUIWidget = CreateWidget<UUserWidget>(GetWorld(), MainUIClass);
+        }
+
         if (MainUIWidget)
         {
             MainUIWidget->AddToViewport(10);
+
+            if (!ModelNameTextBlock)
+            {
+                ModelNameTextBlock = Cast<UTextBlock>(MainUIWidget->GetWidgetFromName(TEXT("ModelNameText")));
+            }
+
+            // Set the initial text to the Product Name
+            if (ModelNameTextBlock)
+            {
+                ModelNameTextBlock->SetText(FText::FromString(CurrentProduct->ProductName));
+            }
         }
     }
 
-    // SHOW LOADING SCREEN
     if (LoadingScreenWidgetClass)
     {
         LoadingScreenWidget = CreateWidget<UUserWidget>(GetWorld(), LoadingScreenWidgetClass);
@@ -140,6 +148,8 @@ void AModelManager::OnProductLoaded()
     }
 
     GetWorld()->GetTimerManager().SetTimerForNextTick(this, &AModelManager::FrameCameraOnLoadedMesh);
+
+    OnProductLoadedEvent.Broadcast();
 }
 
 void AModelManager::FrameCameraOnLoadedMesh()
@@ -234,6 +244,9 @@ void AModelManager::UpdateMeshVisibility()
     {
         MainMeshComponent->SetVisibility(true);
         ModuleMeshComponent->SetVisibility(false);
+
+        // UPDATE TEXT: Show Product Name when Full Mesh is visible
+        UpdateCenterText(CurrentProduct->ProductName + " - Full Assembly");
     }
     else
     {
@@ -249,7 +262,28 @@ void AModelManager::UpdateMeshVisibility()
 
             ModuleMeshComponent->UpdateBounds();
             ModuleMeshComponent->UpdateComponentToWorld();
+
+            // UPDATE TEXT: Show the Module Name
+            FString ModuleName = "";
+            if (CurrentProduct->ModularMeshNames.IsValidIndex(CurrentModuleIndex) && !CurrentProduct->ModularMeshNames[CurrentModuleIndex].IsEmpty())
+            {
+                ModuleName = CurrentProduct->ModularMeshNames[CurrentModuleIndex];
+            }
+            else
+            {
+                ModuleName = "Module " + FString::FromInt(CurrentModuleIndex + 1);
+            }
+
+            UpdateCenterText(ModuleName);
         }
+    }
+}
+
+void AModelManager::UpdateCenterText(const FString& NewText)
+{
+    if (ModelNameTextBlock)
+    {
+        ModelNameTextBlock->SetText(FText::FromString(NewText));
     }
 }
 
@@ -266,4 +300,45 @@ void AModelManager::ResetView()
             CameraPawn->FrameModel(ModuleMeshComponent, true);
         }
     }
+}
+
+TArray<FString> AModelManager::GetModuleNames()
+{
+    TArray<FString> Names;
+    if (!CurrentProduct) return Names;
+
+    Names.Add("Full Assembly");
+
+    for (int32 i = 0; i < CurrentProduct->ModularMeshes.Num(); i++)
+    {
+        if (CurrentProduct->ModularMeshNames.IsValidIndex(i) && !CurrentProduct->ModularMeshNames[i].IsEmpty())
+        {
+            Names.Add(CurrentProduct->ModularMeshNames[i]);
+        }
+        else if (CurrentProduct->ModularMeshes[i].IsValid())
+        {
+            Names.Add(CurrentProduct->ModularMeshes[i].GetAssetName());
+        }
+        else
+        {
+            Names.Add("Module " + FString::FromInt(i + 1));
+        }
+    }
+    return Names;
+}
+
+void AModelManager::SelectModuleByIndex(int32 Index)
+{
+    if (!CurrentProduct) return;
+
+    if (Index == 0)
+    {
+        CurrentModuleIndex = -1;
+    }
+    else
+    {
+        CurrentModuleIndex = Index - 1;
+    }
+
+    UpdateMeshVisibility();
 }

@@ -12,6 +12,9 @@ class UStaticMeshComponent;
 class UProductDataAsset;
 class UStaticMesh;
 class UUserWidget;
+class UTextBlock;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnProductLoadedEvent);
 
 UCLASS()
 class CPP_MODELVIEWER_API AModelManager : public AActor
@@ -39,6 +42,15 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Models")
     void OpenMainMenu();
 
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    TArray<FString> GetModuleNames();
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void SelectModuleByIndex(int32 Index);
+
+    UPROPERTY(BlueprintAssignable, Category = "Events")
+    FOnProductLoadedEvent OnProductLoadedEvent;
+
 protected:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaTime) override;
@@ -52,12 +64,14 @@ protected:
     UPROPERTY(VisibleAnywhere, Category = "Models")
     TObjectPtr<UStaticMeshComponent> ModuleMeshComponent;
 
-    // ── UI Variables (Only declared ONCE) ──
     UPROPERTY(EditAnywhere, Category = "UI")
     TSubclassOf<class UUserWidget> MainUIClass;
 
     UPROPERTY()
     TObjectPtr<UUserWidget> MainUIWidget;
+
+    UPROPERTY()
+    TObjectPtr<UTextBlock> ModelNameTextBlock;
 
     UPROPERTY(EditAnywhere, Category = "UI")
     TSubclassOf<class UUserWidget> LoadingScreenWidgetClass;
@@ -70,9 +84,6 @@ protected:
 
     UPROPERTY()
     TObjectPtr<UUserWidget> MainMenuWidget;
-
-    UPROPERTY(EditAnywhere, Category = "Models")
-    TArray<TObjectPtr<UProductDataAsset>> ProductCatalog;
 
 public:
     UPROPERTY(EditAnywhere, Category = "Turntable")
@@ -101,4 +112,7 @@ private:
     void OnProductLoaded();
     void FrameCameraOnLoadedMesh();
     void UpdateMeshVisibility();
+
+    // ADDED: Helper function to update the center text
+    void UpdateCenterText(const FString& NewText);
 };
