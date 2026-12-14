@@ -15,23 +15,22 @@ class CPP_MODELVIEWER_API UProductDataAsset : public UPrimaryDataAsset
     GENERATED_BODY()
 
 public:
-    // The name displayed on the UI (e.g., "Hybrid Engine V8")
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Product Info")
     FString ProductName;
 
-    // The image for the Main Menu button
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Product Info")
     TSoftObjectPtr<UTexture2D> Thumbnail;
 
-    // The main 3D mesh of the product
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Product Info")
     TSoftObjectPtr<UStaticMesh> MainMesh;
 
-    // The modular parts that will replace each other in order
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Product Info")
     TArray<TSoftObjectPtr<UStaticMesh>> ModularMeshes;
 
-    // The readable names for the dropdown menu (MUST match the size of ModularMeshes)
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Product Info")
     TArray<FString> ModularMeshNames;
+
+    // NEW: Tells the system how far to push each module apart during the exploded view
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Product Info")
+    TArray<FVector> ExplodedOffsets;
 };

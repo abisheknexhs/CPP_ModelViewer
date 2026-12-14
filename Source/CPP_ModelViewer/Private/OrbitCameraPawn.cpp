@@ -24,13 +24,15 @@ AOrbitCameraPawn::AOrbitCameraPawn()
     SpringArm->CameraLagSpeed = 10.0f;
     SpringArm->bEnableCameraRotationLag = true;
     SpringArm->CameraRotationLagSpeed = 12.0f;
-    SpringArm->bDoCollisionTest = false; // Disabled for massive meshes
+    SpringArm->bDoCollisionTest = false;
     SpringArm->bUsePawnControlRotation = false;
 
     Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
     Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
     Camera->bUsePawnControlRotation = false;
     Camera->SetFieldOfView(60.0f);
+
+    TargetZoomLength = 500.0f;
 }
 
 void AOrbitCameraPawn::BeginPlay()
@@ -62,7 +64,12 @@ void AOrbitCameraPawn::Tick(float DeltaTime)
             FMath::Abs(SpringArm->TargetArmLength - TargetArmLength) < 1.0f)
         {
             bIsResetting = false;
+            TargetZoomLength = SpringArm->TargetArmLength;
         }
+    }
+    else
+    {
+        SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, TargetZoomLength, DeltaTime, 15.0f);
     }
 }
 
@@ -81,7 +88,6 @@ void AOrbitCameraPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
     }
 }
 
-// ── Desktop Input Handlers ──
 void AOrbitCameraPawn::HandleOrbit(const FInputActionValue& Value)
 {
     bIsResetting = false;
@@ -96,8 +102,8 @@ void AOrbitCameraPawn::HandleZoom(const FInputActionValue& Value)
 {
     bIsResetting = false;
     float ZoomDelta = Value.Get<float>();
-    float NewLength = SpringArm->TargetArmLength - (ZoomDelta * ZoomSensitivity * SpringArm->TargetArmLength);
-    SpringArm->TargetArmLength = FMath::Clamp(NewLength, MinArmLength, MaxArmLength);
+    float NewLength = TargetZoomLength - (ZoomDelta * ZoomSensitivity * TargetZoomLength);
+    TargetZoomLength = FMath::Clamp(NewLength, MinArmLength, MaxArmLength);
 }
 
 void AOrbitCameraPawn::HandlePan(const FInputActionValue& Value)
@@ -110,7 +116,6 @@ void AOrbitCameraPawn::HandlePan(const FInputActionValue& Value)
     AddActorWorldOffset(Right + Up);
 }
 
-// ── Touch Input Handlers (Normalized for all screen sizes) ──
 void AOrbitCameraPawn::HandleTouchOrbit(const FVector2D& Delta)
 {
     bIsResetting = false;
@@ -136,17 +141,11 @@ void AOrbitCameraPawn::HandlePinchZoom(float DeltaDistance)
     GetWorld()->GetGameViewport()->GetViewportSize(ViewportSize);
     if (ViewportSize.X <= 0) return;
 
-    // Normalize the distance based on screen width
     float NormalizedDelta = DeltaDistance / ViewportSize.X;
+    float ZoomSpeed = TargetZoomLength * 2.0f;
 
-    // PROPORTIONAL ZOOM: The further away the camera is, the faster it zooms.
-    // This makes it work perfectly for both tiny and massive meshes.
-    float ZoomSpeed = SpringArm->TargetArmLength * 2.0f;
-
-    // Calculate the new length
-    float NewLength = SpringArm->TargetArmLength - (NormalizedDelta * ZoomSpeed * TouchZoomSensitivity);
-
-    SpringArm->TargetArmLength = FMath::Clamp(NewLength, MinArmLength, MaxArmLength);
+    TargetZoomLength = TargetZoomLength - (NormalizedDelta * ZoomSpeed * TouchZoomSensitivity);
+    TargetZoomLength = FMath::Clamp(TargetZoomLength, MinArmLength, MaxArmLength);
 }
 
 void AOrbitCameraPawn::HandleTouchPan(const FVector2D& Delta)
@@ -158,9 +157,6 @@ void AOrbitCameraPawn::HandleTouchPan(const FVector2D& Delta)
     if (ViewportSize.Y <= 0) return;
 
     FVector2D NormalizedDelta = Delta / ViewportSize.Y;
-
-    // REDUCED PAN SPEED: Changed the multiplier from 100.0f to 10.0f.
-    // This stops the pan from being so aggressive that it overrides the zoom gesture.
     float PanSpeed = SpringArm->TargetArmLength * PanSensitivity * 10.0f * TouchPanSensitivity;
 
     FVector Right = SpringArm->GetRightVector() * -NormalizedDelta.X * PanSpeed;
@@ -168,26 +164,25 @@ void AOrbitCameraPawn::HandleTouchPan(const FVector2D& Delta)
 
     AddActorWorldOffset(Right + Up);
 }
-// ── Framing ──
+
 void AOrbitCameraPawn::FrameModel(UStaticMeshComponent* TargetMesh, bool bAnimate)
 {
     if (!TargetMesh || !TargetMesh->GetStaticMesh()) return;
+    FrameBounds(TargetMesh->Bounds, bAnimate);
+}
 
-    FBoxSphereBounds WorldBounds = TargetMesh->Bounds;
-    TargetLocation = WorldBounds.Origin;
+void AOrbitCameraPawn::FrameBounds(FBoxSphereBounds Bounds, bool bAnimate)
+{
+    TargetLocation = Bounds.Origin;
 
-    float Radius = WorldBounds.SphereRadius;
-
-    if (Radius < 10.0f)
-    {
-        Radius = 5000.0f;
-        TargetLocation = TargetMesh->GetComponentLocation();
-    }
+    float Radius = FMath::Max(Bounds.SphereRadius, 10.0f);
+    Radius *= 1.2f;
 
     MinArmLength = Radius * 0.05f;
     MaxArmLength = Radius * 15.0f;
 
-    TargetArmLength = FMath::Clamp(Radius * 3.0f, MinArmLength, MaxArmLength);
+    TargetArmLength = FMath::Clamp(Radius * 2.5f, MinArmLength, MaxArmLength);
+    TargetZoomLength = TargetArmLength;
     TargetRotation = FRotator(-15.0f, 0.0f, 0.0f);
 
     if (bAnimate)
@@ -201,4 +196,11 @@ void AOrbitCameraPawn::FrameModel(UStaticMeshComponent* TargetMesh, bool bAnimat
         SpringArm->SetRelativeRotation(TargetRotation);
         SpringArm->TargetArmLength = TargetArmLength;
     }
+}
+
+void AOrbitCameraPawn::ApplyZoomMultiplier(float Multiplier)
+{
+    TargetArmLength = FMath::Clamp(TargetArmLength * Multiplier, MinArmLength, MaxArmLength);
+    TargetZoomLength = TargetArmLength;
+    bIsResetting = true;
 }

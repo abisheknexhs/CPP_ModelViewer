@@ -13,6 +13,11 @@ class UProductDataAsset;
 class UStaticMesh;
 class UUserWidget;
 class UTextBlock;
+class UWidgetComponent;
+class UDirectionalLightComponent;
+class USkyLightComponent;
+class UPostProcessComponent;
+class ALight;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnProductLoadedEvent);
 
@@ -31,12 +36,6 @@ public:
     void UnloadCurrentProduct();
 
     UFUNCTION(BlueprintCallable, Category = "Models")
-    void ShowNextModule();
-
-    UFUNCTION(BlueprintCallable, Category = "Models")
-    void ShowPreviousModule();
-
-    UFUNCTION(BlueprintCallable, Category = "Models")
     void ResetView();
 
     UFUNCTION(BlueprintCallable, Category = "Models")
@@ -47,6 +46,22 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Models")
     void SelectModuleByIndex(int32 Index);
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void ToggleExplodedView();
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void ExitExplodedView();
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void IsolatePart(int32 Index);
+
+    UFUNCTION(BlueprintCallable, Category = "Models")
+    void ExitIsolation();
+
+    bool GetIsExploded() const { return bIsExploded; }
+    bool GetIsIsolated() const { return bIsIsolated; }
+    const TArray<TObjectPtr<UStaticMeshComponent>>& GetExplodedMeshes() const { return ExplodedMeshes; }
 
     UPROPERTY(BlueprintAssignable, Category = "Events")
     FOnProductLoadedEvent OnProductLoadedEvent;
@@ -64,6 +79,36 @@ protected:
     UPROPERTY(VisibleAnywhere, Category = "Models")
     TObjectPtr<UStaticMeshComponent> ModuleMeshComponent;
 
+    // ── Dedicated Exploded View Lighting Rig ──
+    UPROPERTY(VisibleAnywhere, Category = "Exploded View|Lighting")
+    TObjectPtr<UDirectionalLightComponent> ExplodedKeyLight;
+
+    UPROPERTY(VisibleAnywhere, Category = "Exploded View|Lighting")
+    TObjectPtr<UDirectionalLightComponent> ExplodedFillLight;
+
+    UPROPERTY(VisibleAnywhere, Category = "Exploded View|Lighting")
+    TObjectPtr<USkyLightComponent> ExplodedSkyLight;
+
+    UPROPERTY(VisibleAnywhere, Category = "Exploded View|Lighting")
+    TObjectPtr<UPostProcessComponent> ExplodedPostProcess;
+
+    // ── Exploded Lighting Tunables ──
+    UPROPERTY(EditAnywhere, Category = "Exploded View|Lighting")
+    bool bUseSeparateExplodedLighting = true;
+
+    UPROPERTY(EditAnywhere, Category = "Exploded View|Lighting")
+    float ExplodedKeyIntensity = 3.5f;
+
+    UPROPERTY(EditAnywhere, Category = "Exploded View|Lighting")
+    float ExplodedFillIntensity = 1.8f;
+
+    UPROPERTY(EditAnywhere, Category = "Exploded View|Lighting")
+    float ExplodedSkyIntensity = 1.2f;
+
+    UPROPERTY(EditAnywhere, Category = "Exploded View|Lighting")
+    float ExplodedExposureCompensation = 0.5f;
+
+    // ── UI Variables ──
     UPROPERTY(EditAnywhere, Category = "UI")
     TSubclassOf<class UUserWidget> MainUIClass;
 
@@ -84,6 +129,22 @@ protected:
 
     UPROPERTY()
     TObjectPtr<UUserWidget> MainMenuWidget;
+
+    UPROPERTY(EditAnywhere, Category = "UI")
+    TSubclassOf<class UUserWidget> ExplodedViewUIClass;
+
+    UPROPERTY()
+    TObjectPtr<UUserWidget> ExplodedViewUIWidget;
+
+    // ── Exploded View Settings ──
+    UPROPERTY(EditAnywhere, Category = "Exploded View")
+    TSubclassOf<class UUserWidget> PartLabelClass;
+
+    UPROPERTY(EditAnywhere, Category = "Exploded View")
+    float ExplodeSpacing = 300.0f;
+
+    UPROPERTY(EditAnywhere, Category = "Exploded View")
+    bool bShowExplodedLabels = false;
 
 public:
     UPROPERTY(EditAnywhere, Category = "Turntable")
@@ -109,10 +170,25 @@ private:
     FStreamableManager StreamableManager;
     TSharedPtr<FStreamableHandle> CurrentLoadHandle;
 
+    bool bIsExploded = false;
+    bool bIsIsolated = false;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMeshComponent>> ExplodedMeshes;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UWidgetComponent>> ExplodedLabels;
+
+    // Saved normal level lights so we can restore them when leaving exploded view
+    UPROPERTY()
+    TArray<TObjectPtr<ALight>> SuppressedNormalLights;
+
     void OnProductLoaded();
     void FrameCameraOnLoadedMesh();
     void UpdateMeshVisibility();
-
-    // ADDED: Helper function to update the center text
     void UpdateCenterText(const FString& NewText);
+    void ClearExplodedView();
+    FVector GetExplodedOffsetForIndex(int32 Index) const;
+
+    void SetExplodedLightingEnabled(bool bEnable);
 };
