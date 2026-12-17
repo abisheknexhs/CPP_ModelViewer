@@ -32,7 +32,7 @@ AModelManager::AModelManager()
     ModuleMeshComponent->SetVisibility(false);
     ModuleMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-    // ── Dedicated Exploded View Lights ──
+    // Exploded Key Light
     ExplodedKeyLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("ExplodedKeyLight"));
     ExplodedKeyLight->SetupAttachment(RootComponent);
     ExplodedKeyLight->SetMobility(EComponentMobility::Movable);
@@ -42,6 +42,7 @@ AModelManager::AModelManager()
     ExplodedKeyLight->SetCastShadows(false);
     ExplodedKeyLight->SetVisibility(false);
 
+    // Exploded Fill Light
     ExplodedFillLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("ExplodedFillLight"));
     ExplodedFillLight->SetupAttachment(RootComponent);
     ExplodedFillLight->SetMobility(EComponentMobility::Movable);
@@ -51,6 +52,7 @@ AModelManager::AModelManager()
     ExplodedFillLight->SetCastShadows(false);
     ExplodedFillLight->SetVisibility(false);
 
+    // Exploded Sky Light
     ExplodedSkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("ExplodedSkyLight"));
     ExplodedSkyLight->SetupAttachment(RootComponent);
     ExplodedSkyLight->SetMobility(EComponentMobility::Movable);
@@ -59,6 +61,7 @@ AModelManager::AModelManager()
     ExplodedSkyLight->bLowerHemisphereIsBlack = false;
     ExplodedSkyLight->SetVisibility(false);
 
+    // Exploded Post Process
     ExplodedPostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("ExplodedPostProcess"));
     ExplodedPostProcess->SetupAttachment(RootComponent);
     ExplodedPostProcess->bUnbound = true;
@@ -278,6 +281,8 @@ void AModelManager::UnloadCurrentProduct()
         ExplodedViewUIWidget = nullptr;
     }
 
+    ExplodedNameTextBlock = nullptr;
+
     CurrentProduct = nullptr;
     CurrentModuleIndex = -1;
     bIsExploded = false;
@@ -311,15 +316,7 @@ void AModelManager::UpdateMeshVisibility()
             ModuleMeshComponent->UpdateComponentToWorld();
             ModuleMeshComponent->UpdateBounds();
 
-            FString ModuleName = "";
-            if (CurrentProduct->ModularMeshNames.IsValidIndex(CurrentModuleIndex) && !CurrentProduct->ModularMeshNames[CurrentModuleIndex].IsEmpty())
-            {
-                ModuleName = CurrentProduct->ModularMeshNames[CurrentModuleIndex];
-            }
-            else
-            {
-                ModuleName = "Module " + FString::FromInt(CurrentModuleIndex + 1);
-            }
+            FString ModuleName = GetModuleDisplayName(CurrentModuleIndex);
             UpdateCenterText(ModuleName);
         }
     }
@@ -330,6 +327,15 @@ void AModelManager::UpdateCenterText(const FString& NewText)
     if (ModelNameTextBlock)
     {
         ModelNameTextBlock->SetText(FText::FromString(NewText));
+    }
+    UpdateExplodedText(NewText);
+}
+
+void AModelManager::UpdateExplodedText(const FString& NewText)
+{
+    if (ExplodedNameTextBlock)
+    {
+        ExplodedNameTextBlock->SetText(FText::FromString(NewText));
     }
 }
 
@@ -370,20 +376,25 @@ TArray<FString> AModelManager::GetModuleNames()
 
     for (int32 i = 0; i < CurrentProduct->ModularMeshes.Num(); i++)
     {
-        if (CurrentProduct->ModularMeshNames.IsValidIndex(i) && !CurrentProduct->ModularMeshNames[i].IsEmpty())
-        {
-            Names.Add(CurrentProduct->ModularMeshNames[i]);
-        }
-        else if (CurrentProduct->ModularMeshes[i].IsValid())
-        {
-            Names.Add(CurrentProduct->ModularMeshes[i].GetAssetName());
-        }
-        else
-        {
-            Names.Add("Module " + FString::FromInt(i + 1));
-        }
+        Names.Add(GetModuleDisplayName(i));
     }
     return Names;
+}
+
+FString AModelManager::GetModuleDisplayName(int32 ModuleIndex) const
+{
+    if (!CurrentProduct) return FString("Module");
+    if (!CurrentProduct->ModularMeshes.IsValidIndex(ModuleIndex)) return FString("Module");
+
+    if (CurrentProduct->ModularMeshNames.IsValidIndex(ModuleIndex) && !CurrentProduct->ModularMeshNames[ModuleIndex].IsEmpty())
+    {
+        return CurrentProduct->ModularMeshNames[ModuleIndex];
+    }
+    if (CurrentProduct->ModularMeshes[ModuleIndex].IsValid())
+    {
+        return CurrentProduct->ModularMeshes[ModuleIndex]->GetName();
+    }
+    return FString::Printf(TEXT("Module %d"), ModuleIndex + 1);
 }
 
 void AModelManager::SelectModuleByIndex(int32 Index)
@@ -499,7 +510,6 @@ void AModelManager::ToggleExplodedView()
     MainMeshComponent->SetVisibility(false);
     ModuleMeshComponent->SetVisibility(false);
 
-    // CRITICAL FIX: Disable collision on invisible main/module meshes so they don't block raycasts
     MainMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     ModuleMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     MainMeshComponent->RecreatePhysicsState();
@@ -515,7 +525,21 @@ void AModelManager::ToggleExplodedView()
     if (ExplodedViewUIClass && !ExplodedViewUIWidget)
     {
         ExplodedViewUIWidget = CreateWidget<UUserWidget>(GetWorld(), ExplodedViewUIClass);
-        if (ExplodedViewUIWidget) ExplodedViewUIWidget->AddToViewport(10);
+        if (ExplodedViewUIWidget)
+        {
+            ExplodedViewUIWidget->AddToViewport(10);
+
+            // Cache the text block inside WBP_ExplodedViewUI
+            ExplodedNameTextBlock = Cast<UTextBlock>(ExplodedViewUIWidget->GetWidgetFromName(TEXT("ExplodedNameText")));
+            if (!ExplodedNameTextBlock)
+            {
+                ExplodedNameTextBlock = Cast<UTextBlock>(ExplodedViewUIWidget->GetWidgetFromName(TEXT("ModelNameText")));
+            }
+            if (!ExplodedNameTextBlock)
+            {
+                ExplodedNameTextBlock = Cast<UTextBlock>(ExplodedViewUIWidget->GetWidgetFromName(TEXT("PartNameText")));
+            }
+        }
     }
 
     FVector BaseLocation = MainMeshComponent->GetRelativeLocation();
@@ -536,7 +560,6 @@ void AModelManager::ToggleExplodedView()
         Part->SetRelativeLocation(BaseLocation + Offset);
         Part->SetVisibility(true);
 
-        // Update transform FIRST, then collision/bounds
         Part->UpdateComponentToWorld();
 
         Part->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -559,7 +582,7 @@ void AModelManager::ToggleExplodedView()
             Label->SetRelativeLocation(FVector(0.f, 150.f, 0.f));
             Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-            FString ModuleName = CurrentProduct->ModularMeshNames.IsValidIndex(i) ? CurrentProduct->ModularMeshNames[i] : "Module " + FString::FromInt(i + 1);
+            FString ModuleName = GetModuleDisplayName(i);
 
             GetWorld()->GetTimerManager().SetTimerForNextTick([Label, ModuleName]() {
                 if (UUserWidget* LabelUI = Label->GetUserWidgetObject()) {
@@ -608,6 +631,7 @@ void AModelManager::ExitExplodedView()
     {
         ExplodedViewUIWidget->RemoveFromParent();
         ExplodedViewUIWidget = nullptr;
+        ExplodedNameTextBlock = nullptr;
     }
 
     if (MainUIWidget) MainUIWidget->SetVisibility(ESlateVisibility::Visible);
@@ -659,15 +683,13 @@ void AModelManager::IsolatePart(int32 Index)
     SelectedPart->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     SelectedPart->RecreatePhysicsState();
 
-    // CRITICAL FIX: Move to base location, update transform FIRST, then bounds
     SelectedPart->SetRelativeLocation(MainMeshComponent->GetRelativeLocation());
     SelectedPart->UpdateComponentToWorld();
     SelectedPart->UpdateBounds();
 
-    FString Name = CurrentProduct->ModularMeshNames.IsValidIndex(Index) && !CurrentProduct->ModularMeshNames[Index].IsEmpty()
-        ? CurrentProduct->ModularMeshNames[Index]
-        : "Module " + FString::FromInt(Index + 1);
-    UpdateCenterText(Name + " (Isolated)");
+    // Get the exact module name and display it in Isolation Mode
+    FString ModuleName = GetModuleDisplayName(Index);
+    UpdateCenterText(ModuleName + " (Isolated)");
 
     if (AOrbitCameraPawn* CameraPawn = Cast<AOrbitCameraPawn>(UGameplayStatics::GetPlayerPawn(this, 0)))
     {

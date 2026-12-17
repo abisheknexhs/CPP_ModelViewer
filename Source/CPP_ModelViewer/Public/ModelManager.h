@@ -92,7 +92,6 @@ protected:
     UPROPERTY(VisibleAnywhere, Category = "Exploded View|Lighting")
     TObjectPtr<UPostProcessComponent> ExplodedPostProcess;
 
-    // ── Exploded Lighting Tunables ──
     UPROPERTY(EditAnywhere, Category = "Exploded View|Lighting")
     bool bUseSeparateExplodedLighting = true;
 
@@ -135,6 +134,10 @@ protected:
 
     UPROPERTY()
     TObjectPtr<UUserWidget> ExplodedViewUIWidget;
+
+    // NEW: Text block cached from ExplodedViewUIWidget for isolation/exploded mode
+    UPROPERTY()
+    TObjectPtr<UTextBlock> ExplodedNameTextBlock;
 
     // ── Exploded View Settings ──
     UPROPERTY(EditAnywhere, Category = "Exploded View")
@@ -179,7 +182,6 @@ private:
     UPROPERTY()
     TArray<TObjectPtr<UWidgetComponent>> ExplodedLabels;
 
-    // Saved normal level lights so we can restore them when leaving exploded view
     UPROPERTY()
     TArray<TObjectPtr<ALight>> SuppressedNormalLights;
 
@@ -187,8 +189,9 @@ private:
     void FrameCameraOnLoadedMesh();
     void UpdateMeshVisibility();
     void UpdateCenterText(const FString& NewText);
+    void UpdateExplodedText(const FString& NewText);
     void ClearExplodedView();
     FVector GetExplodedOffsetForIndex(int32 Index) const;
-
     void SetExplodedLightingEnabled(bool bEnable);
+    FString GetModuleDisplayName(int32 ModuleIndex) const;
 };
